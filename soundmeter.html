@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Realtime Sound Meter</title>
+<style>
+  * { box-sizing: border-box; }
+
+  :root {
+    --bg-grad-1: #1b2530;
+    --bg-grad-2: #0d1117;
+    --text: #eee;
+    --card-bg: #161d27;
+    --border: #232d3a;
+    --shadow: rgba(0,0,0,0.4);
+    --accent-title: #8fd3ff;
+    --muted: #5c6b7a;
+    --well-bg: #0d1117;
+    --input-bg: #161d27;
+    --input-border: #2a3646;
+    --hint: #9aa7b5;
+  }
+
+  [data-theme="light"] {
+    --bg-grad-1: #eef3f8;
+    --bg-grad-2: #ffffff;
+    --text: #1a2330;
+    --card-bg: #ffffff;
+    --border: #dde4ec;
+    --shadow: rgba(20,40,70,0.12);
+    --accent-title: #1f6fb2;
+    --muted: #6b7686;
+    --well-bg: #f4f7fa;
+    --input-bg: #ffffff;
+    --input-border: #cdd7e2;
+    --hint: #5c6b7a;
+  }
+
+  body {
+    font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    background: radial-gradient(circle at top, var(--bg-grad-1) 0%, var(--bg-grad-2) 60%);
+    color: var(--text);
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 30px 16px;
+    transition: background 0.25s ease, color 0.25s ease;
+  }
+  .card {
+    width: 100%;
+    max-width: 640px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 28px 20px;
+    box-shadow: 0 12px 40px var(--shadow);
+    transition: background 0.25s ease, border-color 0.25s ease;
+  }
+  .card-header { display:flex; align-items:center; justify-content:center; gap:10px; margin-bottom:18px; position:relative; }
+  h1 {
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    color: var(--accent-title);
+    text-align: center;
+    margin: 0;
+  }
+  #themeToggle {
+    position: absolute;
+    right: 0;
+    background: var(--well-bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 10px;
+    font-size: 15px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  #db {
+    font-size: 58px;
+    font-weight: 700;
+    text-align: center;
+    margin: 4px 0 2px;
+    font-variant-numeric: tabular-nums;
+    transition: color 0.3s ease;
+  }
+  #dbLabel { text-align:center; color:var(--muted); font-size:12px; letter-spacing:1px; text-transform:uppercase; margin-bottom:14px; }
+
+  .bar-wrap { width:100%; margin:0 auto 20px; background:var(--well-bg); border-radius:10px; overflow:hidden; height:16px; border:1px solid var(--border); }
+  #bar { height:100%; width:0%; background:linear-gradient(90deg,#2ecc71,#f1c40f,#e74c3c); transition:width 0.25s ease-out; border-radius:10px; }
+
+  .stats { display:flex; justify-content:space-between; gap:10px; margin-bottom:20px; }
+  .stat { flex:1; background:var(--well-bg); border:1px solid var(--border); border-radius:10px; padding:10px 8px; text-align:center; }
+  .stat .label { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:4px; }
+  .stat .value { font-size:20px; font-weight:600; font-variant-numeric: tabular-nums; }
+
+  canvas { width:100%; background:var(--well-bg); border-radius:10px; border:1px solid var(--border); display:block; }
+
+  .section { background:var(--well-bg); border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-top:16px; font-size:13px; color:var(--hint); }
+  .section label { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .section input[type=number], .section select {
+    background:var(--input-bg); border:1px solid var(--input-border); color:var(--text); border-radius:6px; padding:5px 8px; width:70px; font-size:13px;
+  }
+  .section select { width:auto; max-width:100%; }
+  .hint { color:var(--muted); font-size:12px; }
+
+  .controls { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:18px; }
+  button {
+    font-size:14px; font-weight:600; padding:10px 18px; border-radius:8px; border:none; cursor:pointer;
+    transition: transform 0.08s ease, opacity 0.2s ease; color:#fff;
+  }
+  button:active { transform: scale(0.96); }
+  #startBtn { background:#2ecc71; }
+  #recBtn { background:#e67e22; }
+  #saveBtn { background:#3498db; }
+  #clearBtn { background:#3a4656; }
+  #calibrateBtn { background:#9b59b6; padding:6px 14px; font-size:13px; }
+  button:disabled { opacity:0.35; cursor:not-allowed; }
+
+  #status { margin-top:14px; text-align:center; color:var(--muted); font-size:12.5px; min-height:16px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="card-header">
+    <h1>🎤 Realtime Sound Meter</h1>
+    <button id="themeToggle" title="Toggle light/dark theme">🌙</button>
+  </div>
+
+  <div id="db">-- dB</div>
+  <div id="dbLabel">current level</div>
+
+  <div class="bar-wrap"><div id="bar"></div></div>
+
+  <div class="stats">
+    <div class="stat"><div class="label">Min</div><div class="value" id="minv">--</div></div>
+    <div class="stat"><div class="label">Max</div><div class="value" id="maxv">--</div></div>
+    <div class="stat"><div class="label">Avg</div><div class="value" id="avgv">--</div></div>
+  </div>
+
+  <canvas id="chart" width="700" height="180"></canvas>
+
+  <div class="section">
+    <label>Input device:
+      <select id="deviceSelect" style="background:#161d27; border:1px solid #2a3646; color:#eee; border-radius:6px; padding:5px 8px; font-size:13px; max-width:100%;">
+        <option value="">Default microphone</option>
+      </select>
+      <button id="refreshDevicesBtn" style="background:#3a4656; padding:6px 10px; font-size:12px;">Refresh</button>
+      <span class="hint">Select an external mic (e.g. UMIK-1) if connected. Grant mic permission once to see device names.</span>
+    </label>
+  </div>
+
+  <div class="section">
+    <label>Calibration offset:
+      <input type="number" id="offsetInput" value="90" step="1"> dB
+      <span class="hint">(lower this if readings run high vs. a reference meter)</span>
+    </label>
+  </div>
+
+  <div class="section">
+    <label>Reference reading (phone dB meter app):
+      <input type="number" id="refInput" placeholder="e.g. 62" step="0.1">
+      <button id="calibrateBtn">Calibrate</button>
+    </label>
+  </div>
+
+  <div class="controls">
+    <button id="startBtn">Start Mic</button>
+    <button id="recBtn" disabled>Start Recording</button>
+    <button id="saveBtn" disabled>Save CSV</button>
+    <button id="clearBtn">Clear Data</button>
+  </div>
+
+  <div id="status">Microphone not connected</div>
+</div>
+
+<script>
+(function initTheme() {
+  const saved = localStorage.getItem('soundmeter-theme');
+  const theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  document.documentElement.setAttribute('data-theme', theme);
+})();
+
+let audioCtx, analyser, dataArray, source, rafId;
+let recording = false;
+let records = []; // {time, db}
+let history = [];
+let minDb = Infinity, maxDb = -Infinity, sumDb = 0, countDb = 0;
+let smoothedDb = null;
+let lastRawDb = null; // 20*log10(rms), before offset is applied
+let lastDisplayUpdate = 0;
+
+const dbEl = document.getElementById('db');
+const barEl = document.getElementById('bar');
+const minEl = document.getElementById('minv');
+const maxEl = document.getElementById('maxv');
+const avgEl = document.getElementById('avgv');
+const statusEl = document.getElementById('status');
+const startBtn = document.getElementById('startBtn');
+const recBtn = document.getElementById('recBtn');
+const saveBtn = document.getElementById('saveBtn');
+const clearBtn = document.getElementById('clearBtn');
+const canvas = document.getElementById('chart');
+const ctx = canvas.getContext('2d');
+const offsetInput = document.getElementById('offsetInput');
+const deviceSelect = document.getElementById('deviceSelect');
+const refreshDevicesBtn = document.getElementById('refreshDevicesBtn');
+
+function getRefOffset() { return parseFloat(offsetInput.value) || 90; }
+
+async function populateDevices() {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const inputs = devices.filter(d => d.kind === 'audioinput');
+    const prevValue = deviceSelect.value;
+    deviceSelect.innerHTML = '<option value="">Default microphone</option>';
+    inputs.forEach((d, i) => {
+      const opt = document.createElement('option');
+      opt.value = d.deviceId;
+      opt.textContent = d.label || `Microphone ${i + 1}`;
+      deviceSelect.appendChild(opt);
+    });
+    if (inputs.some(d => d.deviceId === prevValue)) deviceSelect.value = prevValue;
+  } catch (err) {
+    statusEl.textContent = 'Could not list audio devices: ' + err.message;
+  }
+}
+
+navigator.mediaDevices?.addEventListener?.('devicechange', populateDevices);
+populateDevices();
+
+async function startMic() {
+  try {
+    const deviceId = deviceSelect.value;
+    const audioConstraints = { echoCancellation:false, noiseSuppression:false, autoGainControl:false };
+    if (deviceId) audioConstraints.deviceId = { exact: deviceId };
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+    await populateDevices(); // labels become available after permission is granted
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    source = audioCtx.createMediaStreamSource(stream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.4;
+    source.connect(analyser);
+    dataArray = new Float32Array(analyser.fftSize);
+    statusEl.textContent = 'Microphone active - receiving data';
+    startBtn.disabled = true;
+    recBtn.disabled = false;
+    tick();
+  } catch (err) {
+    statusEl.textContent = 'Error accessing microphone: ' + err.message;
+  }
+}
+
+function computeDb() {
+  analyser.getFloatTimeDomainData(dataArray);
+  let sumSquares = 0;
+  for (let i = 0; i < dataArray.length; i++) sumSquares += dataArray[i] * dataArray[i];
+  const rms = Math.sqrt(sumSquares / dataArray.length);
+  const raw = 20 * Math.log10(rms || 1e-8);
+  lastRawDb = raw;
+  const db = raw + getRefOffset();
+  return Math.max(0, db);
+}
+
+// Exponential moving average smooths out frame-to-frame jitter for display/logging.
+const SMOOTHING = 0.15; // lower = smoother/slower, higher = more responsive
+const DISPLAY_INTERVAL = 150; // ms between UI/chart updates
+
+function colorForDb(db) {
+  if (db < 50) return '#2ecc71';
+  if (db < 70) return '#f1c40f';
+  return '#e74c3c';
+}
+
+function tick(ts) {
+  const raw = computeDb();
+  smoothedDb = smoothedDb === null ? raw : smoothedDb + SMOOTHING * (raw - smoothedDb);
+
+  if (!lastDisplayUpdate || ts - lastDisplayUpdate >= DISPLAY_INTERVAL) {
+    lastDisplayUpdate = ts;
+    const db = smoothedDb;
+
+    dbEl.textContent = db.toFixed(1) + ' dB';
+    dbEl.style.color = colorForDb(db);
+    barEl.style.width = Math.min(100, (db / 120) * 100) + '%';
+
+    minDb = Math.min(minDb, db);
+    maxDb = Math.max(maxDb, db);
+    sumDb += db; countDb++;
+    minEl.textContent = minDb.toFixed(1);
+    maxEl.textContent = maxDb.toFixed(1);
+    avgEl.textContent = (sumDb / countDb).toFixed(1);
+
+    history.push(db);
+    if (history.length > 200) history.shift();
+    drawChart();
+
+    if (recording) {
+      records.push({ t: new Date().toISOString(), db: db.toFixed(2) });
+    }
+  }
+
+  rafId = requestAnimationFrame(tick);
+}
+
+function drawChart() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // gridlines
+  ctx.strokeStyle = '#1c2532';
+  ctx.lineWidth = 1;
+  for (let g = 0; g <= 4; g++) {
+    const y = (canvas.height / 4) * g;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(canvas.width, y);
+    ctx.stroke();
+  }
+
+  if (history.length < 2) return;
+  ctx.strokeStyle = '#4fd1c5';
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  const step = canvas.width / 200;
+  history.forEach((v, i) => {
+    const x = i * step;
+    const y = canvas.height - (Math.min(120, v) / 120) * canvas.height;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+}
+
+function toggleRecord() {
+  recording = !recording;
+  recBtn.textContent = recording ? 'Stop Recording' : 'Start Recording';
+  recBtn.style.background = recording ? '#c0392b' : '#e67e22';
+  if (recording) statusEl.textContent = 'Recording data...';
+  else statusEl.textContent = `Recording stopped. ${records.length} records saved.`;
+  saveBtn.disabled = records.length === 0;
+}
+
+function saveCsv() {
+  if (records.length === 0) return;
+  let csv = 'timestamp,decibel\n';
+  records.forEach(r => { csv += `${r.t},${r.db}\n`; });
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `soundmeter_${new Date().toISOString().replace(/[:.]/g,'-')}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function clearData() {
+  records = [];
+  history = [];
+  minDb = Infinity; maxDb = -Infinity; sumDb = 0; countDb = 0;
+  minEl.textContent = '--'; maxEl.textContent = '--'; avgEl.textContent = '--';
+  saveBtn.disabled = true;
+  drawChart();
+  statusEl.textContent = 'Data cleared.';
+}
+
+function calibrate() {
+  const refVal = parseFloat(document.getElementById('refInput').value);
+  if (isNaN(refVal)) {
+    statusEl.textContent = 'Enter the reading from your phone dB meter app first.';
+    return;
+  }
+  if (lastRawDb === null) {
+    statusEl.textContent = 'Start the mic first, then calibrate while both meters are picking up the same steady sound.';
+    return;
+  }
+  const newOffset = refVal - lastRawDb;
+  offsetInput.value = newOffset.toFixed(1);
+  statusEl.textContent = `Calibrated: offset set to ${newOffset.toFixed(1)} dB to match ${refVal} dB.`;
+}
+
+function updateThemeToggleIcon() {
+  const theme = document.documentElement.getAttribute('data-theme');
+  themeToggleBtn.textContent = theme === 'light' ? '☀️' : '🌙';
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute('data-theme');
+  const next = current === 'light' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('soundmeter-theme', next);
+  updateThemeToggleIcon();
+}
+
+const themeToggleBtn = document.getElementById('themeToggle');
+updateThemeToggleIcon();
+themeToggleBtn.addEventListener('click', toggleTheme);
+
+document.getElementById('calibrateBtn').addEventListener('click', calibrate);
+refreshDevicesBtn.addEventListener('click', populateDevices);
+startBtn.addEventListener('click', startMic);
+recBtn.addEventListener('click', toggleRecord);
+saveBtn.addEventListener('click', saveCsv);
+clearBtn.addEventListener('click', clearData);
+</script>
+</body>
+</html>
